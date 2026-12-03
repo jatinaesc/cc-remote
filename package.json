@@ -1,0 +1,29 @@
+{
+  "name": "cc-remote",
+  "version": "1.0.0",
+  "description": "Phone remote for local Claude Code sessions over Tailscale: chat, questions, approvals, push alerts.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.js",
+    "install-hooks": "node install-hooks.js",
+    "test:ui": "node uitest/ui-test.js",
+    "test:rig": "node uitest/rig.js"
+  },
+  "keywords": [
+    "claude-code",
+    "remote",
+    "tailscale",
+    "web-push",
+    "hooks"
+  ],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "web-push": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
