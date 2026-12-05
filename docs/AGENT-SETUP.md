@@ -36,12 +36,12 @@ Find the Tailscale login yourself (step 3); do not ask the human to type it.
 ### 1. Prerequisites
 
 ```bash
-node --version        # need v18 or later
+node --version        # need v20 or later
 claude --version      # Claude Code CLI
 tailscale version
 ```
 
-**Check:** all three print a version, and Node's major version is 18 or more.
+**Check:** all three print a version, and Node's major version is 20 or more.
 If `tailscale` is missing, stop and ask the human to install it from tailscale.com and log in.
 
 ### 2. Get the code and dependencies

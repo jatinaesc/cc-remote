@@ -178,7 +178,7 @@ Requests still come from your phone, so they carry your login and `login` in `co
 > what to ask you, and safety rules.
 
 You need: **Windows 10/11** (the server and hook also run on macOS/Linux; only the tray app is Windows-only),
-**Node.js 18+**, **Claude Code**, **Tailscale** on the PC and the phone, and an **iPhone on iOS 16.4+** for
+**Node.js 20+**, **Claude Code**, **Tailscale** on the PC and the phone, and an **iPhone on iOS 16.4+** for
 push alerts (any phone browser works for the rest).
 
 ### 1. Get the code
