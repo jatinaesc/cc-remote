@@ -80,7 +80,7 @@ function discover() {
 }
 
 async function push(title, body, sid) {
-  const payload = JSON.stringify({ title, body: body.slice(0, 180), url: sid ? `/#s=${sid}` : '/', tag: sid || 'cc' });
+  const payload = JSON.stringify({ title: cfg.name ? `${cfg.name}: ${title}` : title, body: body.slice(0, 180), url: sid ? `/#s=${sid}` : '/', tag: sid || 'cc' });
   for (const sub of [...db.subs]) {
     try { await webpush.sendNotification(sub, payload); }
     catch (e) {

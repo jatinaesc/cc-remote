@@ -204,7 +204,7 @@ cp config.example.json config.json
 
 - `login`: your Tailscale login. Find it with `tailscale status` (the name next to your PC).
 - `folders`: project folders offered when you start a new session from the phone (folders of recent sessions are added automatically).
-- Optional: `claude` (full path to the Claude Code CLI if it is not found automatically), `subject` (a `mailto:` for push; set it if iPhone pushes fail with `BadJwtToken`).
+- Optional: `claude` (full path to the Claude Code CLI if it is not found automatically), `subject` (a `mailto:` for push; set it if iPhone pushes fail with `BadJwtToken`), `name` (shown before every alert title, e.g. `"Office"`; useful with cc-remote on more than one PC).
 
 Push keys are generated on first start and kept in `data.json`. Both files are git-ignored.
 
