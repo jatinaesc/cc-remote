@@ -130,6 +130,46 @@ transcript reader hides that block and the phone shows it as buttons. Your answe
 - File viewing serves only files the session itself touched, or that you uploaded to it. HTML comes back as
   inert text with a sandbox CSP.
 - Anyone who can open the page can run prompts on your PC with your Claude Code permissions. Treat the phone like your keyboard.
+- Requests from the PC itself (`127.0.0.1`) are not checked. Any program running on this PC can drive it, the
+  same as it could already run `claude` itself. Do not run cc-remote on a PC shared with other OS accounts you do not trust.
+
+### Who on your tailnet can get in
+
+| Device | Can it drive cc-remote? |
+|---|---|
+| Your own devices, logged in to Tailscale as `login` | Yes |
+| Other people's devices on your tailnet, or users you shared a device with | No (`tailnet user not allowed`) |
+| Tagged devices (servers, auth-key devices) | No (Tailscale sends no login for them) |
+| The internet | No, as long as you use `serve` and never `funnel` |
+
+Each PC that runs Claude Code needs its own copy of cc-remote. Each gets its own URL and home-screen icon.
+
+### A PC that should not see your tailnet
+
+Normally the PC joins Tailscale as you, so it can see and reach every device you own. For a work PC or a
+shared machine, add it as a **tagged device** instead. It never signs in as you, and Tailscale only lets your
+devices reach it on port 443.
+
+1. In the Tailscale admin console, **Access controls**, set the policy. **Replace** the default allow-all rule;
+   if you add this next to it, the tag can still reach everything. This example is for a tailnet with only you
+   in it; if others share your tailnet, keep their rules.
+
+   ```json
+   {
+     "tagOwners": { "tag:ccremote": ["autogroup:admin"] },
+     "grants": [
+       { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"] },
+       { "src": ["autogroup:member"], "dst": ["tag:ccremote"], "ip": ["tcp:443"] }
+     ]
+   }
+   ```
+
+2. **Settings > Keys > Generate auth key**: one-off, with tag `tag:ccremote`.
+3. On the PC: `tailscale up --auth-key=tskey-auth-...`, then `tailscale serve --bg 8787` as usual.
+4. Check on the PC: `tailscale status` lists only this PC and devices allowed to reach it (your phone),
+   and `tailscale ping <another of your devices>` fails.
+
+Requests still come from your phone, so they carry your login and `login` in `config.json` stays the same.
 
 ## Setup
 
@@ -175,7 +215,8 @@ node install-hooks.js
 ```
 
 Adds the cc-remote hooks to `~/.claude/settings.json` and keeps your other hooks. A backup goes to
-`settings.json.bak`. Run it again any time; it replaces its own entries.
+`settings.json.bak`. Run it again any time (for example after moving the folder); it replaces its own entries.
+To remove the hooks later: `node install-hooks.js --uninstall` (removes only cc-remote's entries).
 
 **Claude Code reads hooks when a tab starts.** Restart open tabs (or `claude --resume <id>`) to pick them up.
 
@@ -197,6 +238,40 @@ Without the tray app (any OS):
 ```bash
 node server.js
 ```
+
+To keep it running on **Linux**, use a systemd user service. Save as `~/.config/systemd/user/cc-remote.service`
+(fix the path), then `systemctl --user enable --now cc-remote`:
+
+```ini
+[Unit]
+Description=cc-remote
+
+[Service]
+WorkingDirectory=/home/you/cc-remote
+ExecStart=/usr/bin/env node server.js
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+On **macOS**, save as `~/Library/LaunchAgents/cc-remote.plist` (fix both paths; `which node` gives the first),
+then `launchctl load ~/Library/LaunchAgents/cc-remote.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>cc-remote</string>
+  <key>ProgramArguments</key><array><string>/opt/homebrew/bin/node</string><string>server.js</string></array>
+  <key>WorkingDirectory</key><string>/Users/you/cc-remote</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict></plist>
+```
+
+A service starts with a short `PATH`. If phone replies to idle sessions fail with a spawn error, set
+`"claude"` in `config.json` to the full path from `which claude`.
 
 ### 5. Reach it from the phone
 
@@ -281,6 +356,7 @@ Restart the rig before each run (the test answers its questions).
 | A session never shows up | Its tab started before the hooks were installed. Restart it. |
 | No push alerts | Open the app from the home-screen icon (not a Safari tab), tap Enable alerts, check iOS notification settings. Set `subject` if the server logs `BadJwtToken`. |
 | Phone page does not load | `tailscale serve status` should show port 8787; Tailscale must be on on the phone. |
+| "Cannot find module" in a hook error, after a move or with spaces in the path | Run `node install-hooks.js` again from the new folder. |
 | Everything stops working | Look at the tray icon; `server.log` / `server.err.log` next to `server.js`. |
 
 ## License

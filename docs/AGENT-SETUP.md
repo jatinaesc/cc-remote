@@ -23,7 +23,8 @@ Collect these before starting. Ask them in one message:
 |---|---|
 | Which folder should cc-remote live in? | Install location. Hooks point at this path, so it should not move later. |
 | Can I edit `~/.claude/settings.json` to add the hooks? (backup is made) | Step 4 |
-| Is Tailscale installed and logged in on this PC **and** on the phone? | Step 6 |
+| Is Tailscale installed and logged in on this PC **and** on the phone? | Step 7 |
+| Should this PC be able to see your other Tailscale devices? If not, it joins as a tagged device. | Step 7 |
 | Which project folders should "+ New session" offer? | `folders` in config |
 | Should the server start with Windows (tray app)? | Step 5 |
 | May I add the phone-trust rule to `~/.claude/CLAUDE.md`? | Step 8 (optional) |
@@ -108,8 +109,8 @@ For start-with-Windows, the human ticks **Start with Windows** in the tray menu 
 node server.js
 ```
 
-Run it in the background or as a service the way this OS does it (launchd on macOS, a systemd user
-service on Linux). Keep it on `127.0.0.1`; do not change the listen address.
+To keep it running, use the systemd (Linux) or launchd (macOS) file in the README's "Run the server" step;
+ask before enabling it. Keep it on `127.0.0.1`; do not change the listen address.
 
 **Check (both):**
 
@@ -141,6 +142,13 @@ tailscale serve status
 
 **Check:** `tailscale serve status` shows `https://<machine>.<tailnet>.ts.net` proxying to `http://127.0.0.1:8787`.
 Again: `serve`, never `funnel`.
+
+**If the human said this PC must not see their other devices**, it joins as a tagged device instead of as
+them. Follow "A PC that should not see your tailnet" in the [README](../README.md#a-pc-that-should-not-see-your-tailnet).
+The access-control policy and the auth key are made by the human in the Tailscale admin console: give them
+the policy text, do not ask for their admin login. Changing the policy affects their whole tailnet, so the
+human must confirm it replaces the allow-all rule. Then run `tailscale up --auth-key=<key they give you>`.
+**Check:** `tailscale status` lists only this PC and the phone.
 
 Then hand over to the human for the phone part. Give them the exact URL and these steps:
 
@@ -182,10 +190,9 @@ Report each item as passed or failed, with the output for any failure.
 ## Uninstall
 
 ```bash
-# remove the hook entries (restores the backup taken by install-hooks.js; only if nothing else changed since)
-cp ~/.claude/settings.json.bak ~/.claude/settings.json
+node install-hooks.js --uninstall   # removes only cc-remote's hook entries; prints "0 cc-remote hook entries left"
 tailscale serve --https=443 off
 ```
 
-Then quit the tray app, untick Start with Windows first if it was on, and delete the install folder.
-If `settings.json` changed after the install, remove only the entries whose command contains `cc-remote/hook.js` instead of restoring the backup.
+Then quit the tray app (untick Start with Windows first if it was on), or stop the systemd/launchd service,
+and delete the install folder.

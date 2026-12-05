@@ -100,9 +100,9 @@ function setState(sid, state) { if (db.sessions[sid]) { db.sessions[sid].state =
 // ---- idle sessions: run them headless for a phone reply ------------------
 // A tab sitting at its prompt has no hook running, so nothing can hand it text.
 // Instead resume the same session in the background; its hooks then chat with the phone as usual.
-const CLAUDE = process.env.CCR_CLAUDE || cfg.claude || (process.platform === 'win32'
-  ? path.join(process.env.APPDATA || '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
-  : 'claude'); // shortcut: assumes the npm install; set "claude" in config.json if it lives elsewhere
+const NPM_CLAUDE = path.join(process.env.APPDATA || '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+// Windows npm installs put claude.exe off PATH (only a .cmd shim is on it); everything else finds `claude` on PATH
+const CLAUDE = process.env.CCR_CLAUDE || cfg.claude || (process.platform === 'win32' && fs.existsSync(NPM_CLAUDE) ? NPM_CLAUDE : 'claude');
 const headlessProcs = new Map(); // sid -> child process
 const recentlyActive = (s, ms = 20e3) => { try { return Date.now() - fs.statSync(s.transcript).mtimeMs < ms; } catch { return false; } };
 

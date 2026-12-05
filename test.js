@@ -172,3 +172,26 @@ test('one phone message woken into a desk tab shows once (Claude Code writes it 
   const again = rows + '\n' + JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } }) + '\n' + JSON.stringify({ type: 'user', message: { content: wrap } });
   assert.equal(parse(again).msgs.filter(m => m.phone).length, 2);
 });
+
+test('install-hooks: folder with spaces, re-run keeps 7, --uninstall removes only ours', () => {
+  const { execFileSync, execSync } = require('child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-inst-'));
+  const home = path.join(tmp, 'home'), app = path.join(tmp, 'my apps', 'cc remote');
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(app, { recursive: true });
+  for (const f of ['install-hooks.js', 'hook.js']) fs.copyFileSync(path.join(__dirname, f), path.join(app, f));
+  const settings = path.join(home, '.claude', 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ theme: 'dark', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo mine' }] }] } }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CCR_PORT: '18798' };
+  const run = (...a) => execFileSync(process.execPath, [path.join(app, 'install-hooks.js'), ...a], { env, encoding: 'utf8' });
+  const cmds = () => Object.values(JSON.parse(fs.readFileSync(settings, 'utf8')).hooks || {}).flat().flatMap(e => e.hooks.map(h => h.command));
+  run(); assert.match(run(), /7 cc-remote hook entries \(expected 7\)/);
+  const ours = cmds().filter(c => c.includes('cc remote/hook.js'));
+  assert.equal(ours.length, 7);
+  // the command must run from a shell despite the spaces (hook exits 0 when no server)
+  execSync(ours[0], { env, input: '{}', stdio: ['pipe', 'ignore', 'pipe'] });
+  assert.match(run('--uninstall'), /0 cc-remote hook entries left/);
+  const left = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  assert.deepEqual(cmds(), ['echo mine']);
+  assert.equal(left.theme, 'dark');
+});
