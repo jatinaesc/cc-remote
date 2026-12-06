@@ -14,6 +14,9 @@ const FILTERS = [
 const sidFromHash = () => (location.hash.match(/s=([\w-]+)/) || [])[1];
 const filesView = () => /[&#]v=files/.test(location.hash);
 const fileUrl = (sid, p) => `/api/file?sid=${sid}&path=${encodeURIComponent(p)}`;
+const PAGE = /\.(html?|svg)$/i;
+// html/svg open as a working page (server runs it in an opaque-origin sandbox); "source" links use fileUrl
+const viewUrl = (sid, p) => fileUrl(sid, p) + (PAGE.test(p) ? '&render=1' : '');
 const IMG = /\.(png|jpe?g|gif|webp)$/i;
 const kb = n => n == null ? 'missing' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 
@@ -250,7 +253,7 @@ async function renderChat(sid) {
     if (ack) d.append(el('div', 'ack', ack));
     return d;
   };
-  const toolEl = x => { if (!x.file) return el('div', 'msg tool', x.text); const a = el('a', 'msg tool', x.text); a.href = fileUrl(sid, x.file); a.target = '_blank'; return a; };
+  const toolEl = x => { if (!x.file) return el('div', 'msg tool', x.text); const a = el('a', 'msg tool', x.text); a.href = viewUrl(sid, x.file); a.target = '_blank'; return a; };
   for (let i = 0; i < s.msgs.length; i++) {
     const x = s.msgs[i];
     if (x.role === 'tool') {
@@ -301,13 +304,14 @@ async function renderFiles(sid) {
   if (!files.length) m.append(el('p', 'note', 'No files yet. Files Claude reads, writes or edits, and files you attach, show up here.'));
   for (const f of files) {
     const a = el('a', `file${f.size == null ? ' gone' : ''}`);
-    if (f.size != null) { a.href = fileUrl(sid, f.path); a.target = '_blank'; }
+    if (f.size != null) { a.href = viewUrl(sid, f.path); a.target = '_blank'; }
     if (IMG.test(f.name) && f.size != null) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = fileUrl(sid, f.path); a.append(img); }
     else a.append(el('div', 'ph', (f.name.split('.').pop() || 'file').slice(0, 4)));
     const info = el('div', 'info');
     info.append(el('b', null, f.name), el('small', null, `${f.tool} · ${kb(f.size)}${f.mtime ? ' · ' + ago(f.mtime) : ''}`), el('small', null, f.dir));
     a.append(info);
     m.append(a);
+    if (PAGE.test(f.name) && f.size != null) { const src = el('a', 'srclink', `View ${f.name} source`); src.href = fileUrl(sid, f.path); src.target = '_blank'; m.append(src); }
   }
 }
 
@@ -329,23 +333,37 @@ $('back').onclick = () => { location.hash = filesView() ? `s=${sidFromHash()}` :
 $('newBtn').onclick = () => { showNew = !showNew; scrollTo(0, 0); renderList(lastState); };
 $('filesBtn').onclick =() => { const sid = sidFromHash(); location.hash = filesView() ? `s=${sid}` : `s=${sid}&v=files`; };
 $('attach').onclick = () => $('fileIn').click();
-$('fileIn').onchange = async () => {
-  const f = $('fileIn').files[0], sid = sidFromHash();
-  $('fileIn').value = '';
-  if (!f || !sid) return;
-  if (f.size > 25 * 1048576) return alert('File is over 25 MB.');
-  $('attach').disabled = true; flash = `Uploading ${f.name}…`; tick();
+// upload files (picked or pasted) and put their PC paths into the message
+async function attach(files) {
+  const sid = sidFromHash();
+  if (!files.length || !sid) return;
+  const big = files.find(f => f.size > 25 * 1048576);
+  if (big) return alert(`${big.name} is over 25 MB.`);
+  $('attach').disabled = true;
   try {
-    const r = await fetch(`/api/s/${sid}/upload`, { method: 'POST', headers: { 'x-ccr': '1', 'x-filename': encodeURIComponent(f.name) }, body: f });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || r.status);
-    const t = $('text');
-    t.value = `${t.value.trim() ? t.value.trim() + '\n' : ''}[Attached file: ${j.path}]\n`;
-    flash = `Attached ${j.name}. Add a note and tap Send.`;
-    t.focus();
+    for (const [i, f] of files.entries()) {
+      // pasted screenshots all arrive as "image.png"; number them so paths stay readable
+      const name = files.length > 1 && f.name === 'image.png' ? `image-${i + 1}.png` : f.name || 'pasted.png';
+      flash = `Uploading ${name}…`; tick();
+      const r = await fetch(`/api/s/${sid}/upload`, { method: 'POST', headers: { 'x-ccr': '1', 'x-filename': encodeURIComponent(name) }, body: f });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      const t = $('text');
+      t.value = `${t.value.trim() ? t.value.trim() + '\n' : ''}[Attached file: ${j.path}]\n`;
+    }
+    flash = `Attached ${files.length > 1 ? files.length + ' files' : files[0].name || 'image'}. Add a note and tap Send.`;
+    $('text').oninput(); // grow the box so the attached path is visible
+    $('text').focus();
   } catch (e) { flash = ''; alert(`Upload failed: ${e.message}`); }
   finally { $('attach').disabled = false; setTimeout(() => { flash = ''; }, 8000); tick(); }
-};
+}
+$('fileIn').onchange = () => { const files = [...$('fileIn').files]; $('fileIn').value = ''; attach(files); };
+$('text').addEventListener('paste', e => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return; // plain text paste: leave it to the browser
+  e.preventDefault();
+  attach(files);
+});
 $('away').onclick = () => post('/api/away', { on: !away }).then(r => { setAway(r.away); tick(); }).catch(err => alert(err.message));
 $('q').oninput = () => renderList(lastState);
 const menu = open => { $('menu').hidden = !open; $('scrim').hidden = !open; if (open) refreshMenu(); };

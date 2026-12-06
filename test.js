@@ -121,6 +121,12 @@ test('hook <-> server round trip', async t => {
   assert.equal(ok.status, 200);
   assert.match(ok.headers.get('content-type'), /^text\/plain/);
   assert.match(ok.headers.get('content-security-policy'), /sandbox/);
+  // render=1: the page runs, but in an opaque-origin sandbox (no allow-same-origin)
+  const view = await fetch(`${base}/api/file?sid=${sid}&render=1&path=${encodeURIComponent(touched)}`);
+  assert.match(view.headers.get('content-type'), /^text\/html/);
+  assert.match(view.headers.get('content-security-policy'), /^sandbox allow-scripts/);
+  assert.doesNotMatch(view.headers.get('content-security-policy'), /allow-same-origin/);
+  assert.equal((await fetch(`${base}/api/file?sid=${sid}&render=1&path=${encodeURIComponent(secret)}`)).status, 404);
   assert.equal((await file(secret)).status, 404);
   assert.equal((await file(path.join(__dirname, 'data.json'))).status, 404);
   // upload from phone, then it is listed and downloadable

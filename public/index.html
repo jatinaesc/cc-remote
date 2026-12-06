@@ -118,6 +118,7 @@
   .file img { width:56px; height:56px; object-fit:cover; border-radius:8px; flex:none; background:var(--card2); }
   .file .ph { width:56px; height:56px; border-radius:8px; flex:none; background:var(--card2); color:var(--mut); font-size:11px; display:flex; align-items:center; justify-content:center; text-transform:uppercase; }
   .file .info { min-width:0; flex:1; }
+  .srclink { display:block; margin:-4px 0 10px 76px; font-size:13px; color:var(--mut); }
   .file .info b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .file .info small { display:block; color:var(--mut); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .file.gone { opacity:.5; }
@@ -153,7 +154,7 @@
   <div id="status" class="status" role="status" aria-live="polite"></div>
   <div class="bar">
     <button id="attach" class="icon" aria-label="Attach a file or photo">+</button>
-    <input id="fileIn" type="file" hidden>
+    <input id="fileIn" type="file" multiple hidden>
     <textarea id="text" rows="1" placeholder="Message this session" aria-label="Message"></textarea>
     <button class="send" id="send">Send</button>
   </div>

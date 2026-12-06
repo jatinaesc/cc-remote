@@ -127,6 +127,36 @@ async function onceAfterReload(t) {
     shot('files');
   });
 
+  await check('files: html opens as a working page in a sandbox, source link kept', async () => {
+    go(`s=${ids.pricing}&v=files`);
+    await until(() => js(`!!document.querySelector('a.srclink')`), 'source link');
+    const href = js(`[...document.querySelectorAll('a.file')].find(a => a.textContent.includes('pricing.html')).getAttribute('href')`);
+    ok(href.includes('render=1'), `page link: ${href}`);
+    ok(!js(`document.querySelector('a.srclink').getAttribute('href')`).includes('render=1'), 'source link is plain');
+    js(`location.href = ${JSON.stringify(href)}, 1`);
+    await sleep(1500);
+    ok(js(`document.getElementById('ran')?.textContent || ''`) === 'script ran', 'script in the page ran');
+    shot('html-page');
+    ok(js(`window.apiRead || 'pending'`) === 'blocked', `page could not read the API: ${js(`window.apiRead || 'pending'`)}`);
+    js(`location.href = ${JSON.stringify(base + '/#s=' + ids.pricing)}, 1`);
+    await sleep(1500);
+  });
+
+  await check('chat: pasted image uploads and its path goes in the message', async () => {
+    go(`s=${ids.pricing}`);
+    await until(() => js(`!document.getElementById('composer').hidden`), 'composer');
+    js(`document.getElementById('text').value = '', 1`);
+    const paste = (file) => js(`(()=>{const dt=new DataTransfer();${file
+      ? `dt.items.add(new File([new Uint8Array([137,80,78,71])],'image.png',{type:'image/png'}));`
+      : `dt.setData('text/plain','hello');`}const e=new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true});document.getElementById('text').dispatchEvent(e);return e.defaultPrevented})()`);
+    ok(paste(false) === false, 'text paste left to the browser');
+    ok(paste(true) === true, 'image paste handled');
+    await until(() => js(`document.getElementById('text').value`).includes('[Attached file:'), 'path in message');
+    ok(js(`document.getElementById('text').value`).includes('image.png'), 'file name kept');
+    shot('pasted-image');
+    js(`document.getElementById('text').value = '', 1`);
+  });
+
   await check('approval: Allow from the phone', async () => {
     go(`s=${ids.deploy}`);
     await until(() => text('main').includes('Approve Bash?'), 'perm card');

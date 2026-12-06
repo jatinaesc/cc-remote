@@ -315,7 +315,8 @@ function sessionFiles(s) {
 // Only files this session touched (or you uploaded to it) can be fetched: the phone must not read any file on the PC.
 const SHOW = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.pdf': 'application/pdf' };
 const TEXT = new Set(['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.py', '.cs', '.css', '.html', '.htm', '.svg', '.xml', '.yml', '.yaml', '.log', '.csv', '.sql', '.sh', '.ps1', '.cmd', '.env.example', '.toml', '.ini', '.go', '.rs', '.java', '.php', '.rb']);
-function sendFile(res, sid, p) {
+const RENDER = { '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.svg': 'image/svg+xml' };
+function sendFile(res, sid, p, render) {
   const s = db.sessions[sid];
   if (!s || !p) return json(res, 404, { error: 'not found' });
   const want = path.resolve(p);
@@ -325,10 +326,13 @@ function sendFile(res, sid, p) {
   if (!st.isFile()) return json(res, 404, { error: 'not a file' });
   if (st.size > MAX_FILE) return json(res, 413, { error: 'file over 25 MB' });
   const ext = path.extname(want).toLowerCase();
-  // html/svg are sent as plain text and every file gets a sandbox CSP, so nothing runs in this origin
-  const type = SHOW[ext] || (TEXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+  // html/svg come back as plain text unless render=1; then they run as a page in a sandbox WITHOUT
+  // allow-same-origin: an opaque origin that cannot read this server's API (needs x-ccr + CORS, never granted)
+  const page = render && RENDER[ext];
+  const type = page || SHOW[ext] || (TEXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+  const csp = page ? 'sandbox allow-scripts allow-forms allow-popups allow-modals' : "sandbox; default-src 'none'";
   res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'x-content-type-options': 'nosniff',
-    ...(SHOW[ext] ? {} : { 'content-security-policy': "sandbox; default-src 'none'" }), // images/PDF render natively and run no script
+    ...(SHOW[ext] ? {} : { 'content-security-policy': csp }), // images/PDF render natively and run no script
     'content-disposition': `${type === 'application/octet-stream' ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(path.basename(want))}` });
   fs.createReadStream(want).pipe(res);
 }
@@ -372,7 +376,7 @@ const server = http.createServer((req, res) => {
   if (up && req.method === 'POST') return upload(req, res, up[1]);
   const fl = url.pathname.match(/^\/api\/s\/([\w-]+)\/files$/);
   if (fl && req.method === 'GET') return json(res, db.sessions[fl[1]] ? 200 : 404, db.sessions[fl[1]] ? sessionFiles(db.sessions[fl[1]]) : { error: 'unknown session' });
-  if (url.pathname === '/api/file' && req.method === 'GET') return sendFile(res, url.searchParams.get('sid'), url.searchParams.get('path'));
+  if (url.pathname === '/api/file' && req.method === 'GET') return sendFile(res, url.searchParams.get('sid'), url.searchParams.get('path'), url.searchParams.get('render') === '1');
   let raw = '';
   req.on('data', c => { raw += c; if (raw.length > 1e6) req.destroy(); });
   req.on('end', () => {

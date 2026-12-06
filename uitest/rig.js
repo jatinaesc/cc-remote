@@ -6,7 +6,9 @@ fs.rmSync(TMP, { recursive: true, force: true });
 const P = (...a) => path.join(TMP, ...a);
 for (const d of ['projects', 'uploads', 'work/site/public', 'work/app/src', 'work/notes']) fs.mkdirSync(P(d), { recursive: true });
 fs.writeFileSync(P('config.json'), JSON.stringify({ login: '', folders: [P('work/site'), P('work/app')] }));
-fs.writeFileSync(P('work/site/pricing.html'), '<h1>Pricing</h1>\n<p>Starter / Growth / Scale</p>\n');
+fs.writeFileSync(P('work/site/pricing.html'), '<h1>Pricing</h1>\n<p>Starter / Growth / Scale</p>\n' +
+  "<script>document.body.insertAdjacentHTML('beforeend', '<p id=\"ran\">script ran</p>');" +
+  "fetch('/api/state').then(() => window.apiRead = 'yes', () => window.apiRead = 'blocked');</script>\n");
 fs.writeFileSync(P('work/app/src/login.ts'), 'export function login(user: string) {\n  return user.trim();\n}\n');
 // 1x1 orange PNG so the Files view has an image thumbnail
 fs.writeFileSync(P('work/site/public/hero.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'));

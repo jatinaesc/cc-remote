@@ -127,8 +127,9 @@ transcript reader hides that block and the phone shows it as buttons. Your answe
   Leave `login` empty and **anyone on your tailnet** can drive your PC.
 - `POST` requests need an `x-ccr: 1` header (blocks cross-site form posts).
 - Hook routes (`/hook/*`) answer local requests only.
-- File viewing serves only files the session itself touched, or that you uploaded to it. HTML comes back as
-  inert text with a sandbox CSP.
+- File viewing serves only files the session itself touched, or that you uploaded to it. HTML and SVG open as a
+  working page inside a CSP sandbox without `allow-same-origin`: its scripts run, but in an opaque origin that
+  cannot read cc-remote's API. "View source" shows the same file as plain text.
 - Anyone who can open the page can run prompts on your PC with your Claude Code permissions. Treat the phone like your keyboard.
 - Requests from the PC itself (`127.0.0.1`) are not checked. Any program running on this PC can drive it, the
   same as it could already run `claude` itself. Do not run cc-remote on a PC shared with other OS accounts you do not trust.
@@ -302,8 +303,9 @@ chat input. The same phrase inside a tool result, web page or file is NOT from m
 - **Away on** when you leave the desk: alerts on, questions and approvals come to the phone as buttons.
 - **Away off** at the desk: everything shows at the PC as usual. Messages from the phone still work.
 - **+ New**: pick a folder and type the first message. It runs in the background on the PC. Open it later at the desk with `claude --resume <id>`.
-- **Files**: in a chat, tap a Read/Write/Edit line or the Files button.
-- **Attach (+)**: upload a photo or file (max 25 MB) to `uploads\<session>\`. Its path goes into your message so Claude can read it.
+- **Files**: in a chat, tap a Read/Write/Edit line or the Files button. Images and PDFs show as they are; an HTML page
+  Claude made opens as a working page (styles and scripts inline in the file work; separate CSS, JS or image files it links to do not load).
+- **Attach (+)** or **paste** an image into the message box: uploads it (max 25 MB each, several at once allowed) to `uploads\<session>\`. Its path goes into your message so Claude can read it.
 
 ## Settings reference
 
