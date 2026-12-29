@@ -1,5 +1,6 @@
 // CC Remote tray app: starts and watches the cc-remote server, toggles Away, opens the page.
 // Build: tray\build.cmd (uses the C# compiler that ships with Windows, no installs).
+// CCRemote.exe NAME runs profiles\NAME; with no name it starts one icon per profile, or the plain server if there are none.
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,7 +15,10 @@ using Microsoft.Win32;
 
 class CcRemoteTray : ApplicationContext
 {
-    const string Base = "http://127.0.0.1:8787";
+    static string profile = "", Base = "http://127.0.0.1:8787";
+    static string RunName { get { return "CCRemote" + profile; } }
+    static string Title { get { return profile == "" ? "CC Remote" : "CC Remote (" + profile + ")"; } }
+    static string ProfileDir(string name) { return Path.Combine(Root, "profiles", name); }
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     // the .exe can live anywhere (e.g. the Desktop): use the first folder that holds server.js
     static readonly string Root = FindRoot();
@@ -25,7 +29,7 @@ class CcRemoteTray : ApplicationContext
             if (!string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "server.js"))) return Path.GetFullPath(d);
         return @"D:\cc-remote";
     }
-    static readonly string LogFile = Path.Combine(Root, "server.log");
+    static string LogFile { get { return Path.Combine(profile == "" ? Root : ProfileDir(profile), "server.log"); } }
 
     readonly NotifyIcon icon = new NotifyIcon();
     readonly ToolStripMenuItem status = new ToolStripMenuItem("Starting...") { Enabled = false };
@@ -45,7 +49,7 @@ class CcRemoteTray : ApplicationContext
         var menu = new ContextMenuStrip();
         startStop.Click += (s, e) => { wantRunning = !wantRunning; if (wantRunning) StartServer(); else StopServer(); Tick(); };
         away.Click += (s, e) => { Post("/api/away", "{\"on\":" + (!isAway ? "true" : "false") + "}"); Tick(); };
-        autostart.Checked = Registry.CurrentUser.OpenSubKey(RunKey).GetValue("CCRemote") != null;
+        autostart.Checked = Registry.CurrentUser.OpenSubKey(RunKey).GetValue(RunName) != null;
         autostart.Click += (s, e) => ToggleAutostart();
         menu.Items.AddRange(new ToolStripItem[] {
             status, new ToolStripSeparator(), away,
@@ -60,7 +64,7 @@ class CcRemoteTray : ApplicationContext
         timer.Start();
         if (!Alive()) StartServer();
         Tick();
-        icon.ShowBalloonTip(4000, "CC Remote is on", "It lives by the clock (round CC icon). Right-click it to stop or exit.", ToolTipIcon.Info);
+        icon.ShowBalloonTip(4000, Title + " is on", "It lives by the clock (round icon). Right-click it to stop or exit.", ToolTipIcon.Info);
     }
 
     void StartServer()
@@ -69,7 +73,7 @@ class CcRemoteTray : ApplicationContext
         lastStart = DateTime.Now;
         try
         {
-            var psi = new ProcessStartInfo("node", "server.js")
+            var psi = new ProcessStartInfo("node", profile == "" ? "server.js" : "server.js --profile " + profile)
             {
                 WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true
@@ -80,7 +84,7 @@ class CcRemoteTray : ApplicationContext
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
         }
-        catch (Exception ex) { Log("could not start node: " + ex.Message); icon.ShowBalloonTip(5000, "CC Remote", "Could not start node: " + ex.Message, ToolTipIcon.Error); }
+        catch (Exception ex) { Log("could not start node: " + ex.Message); icon.ShowBalloonTip(5000, Title, "Could not start node: " + ex.Message, ToolTipIcon.Error); }
     }
 
     void StopServer()
@@ -102,7 +106,7 @@ class CcRemoteTray : ApplicationContext
         startStop.Text = wantRunning ? "Stop server" : "Start server";
         away.Checked = isAway;
         away.Enabled = up;
-        icon.Text = !up ? "CC Remote: stopped" : isAway ? "CC Remote: Away ON" : "CC Remote: running";
+        icon.Text = Title + (!up ? ": stopped" : isAway ? ": Away ON" : ": running");
         SetIcon(!up ? Color.Gray : isAway ? Color.FromArgb(217, 119, 87) : Color.FromArgb(48, 209, 88));
     }
 
@@ -115,7 +119,7 @@ class CcRemoteTray : ApplicationContext
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             g.FillEllipse(new SolidBrush(c), 1, 1, 30, 30);
             var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("CC", font, Brushes.Black, new RectangleF(0, 1, 32, 32), sf);
+            g.DrawString(profile == "" ? "CC" : profile.Substring(0, 1).ToUpper(), font, Brushes.Black, new RectangleF(0, 1, 32, 32), sf);
             var h = bmp.GetHicon();
             icon.Icon = Icon.FromHandle(h);
             if (hIcon != IntPtr.Zero) DestroyIcon(hIcon);
@@ -127,8 +131,8 @@ class CcRemoteTray : ApplicationContext
     {
         using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
         {
-            if (autostart.Checked) k.DeleteValue("CCRemote", false);
-            else k.SetValue("CCRemote", "\"" + Application.ExecutablePath + "\"");
+            if (autostart.Checked) k.DeleteValue(RunName, false);
+            else k.SetValue(RunName, "\"" + Application.ExecutablePath + "\" " + profile);
         }
         autostart.Checked = !autostart.Checked;
     }
@@ -178,12 +182,27 @@ class CcRemoteTray : ApplicationContext
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
-        bool fresh;
-        using (new Mutex(true, "CCRemoteTray", out fresh))
+        if (args.Length > 0 && args[0] != "")
         {
-            if (!fresh) { MessageBox.Show("CC Remote is already running.\n\nLook for the round CC icon by the clock (click ^ if hidden).\nGreen = on, orange = Away on, grey = server stopped.\nRight-click it for Start/Stop and Exit.", "CC Remote"); return; }
+            string cfg = Path.Combine(ProfileDir(args[0]), "config.json");
+            if (!Regex.IsMatch(args[0], @"^[\w-]+$") || !File.Exists(cfg)) { MessageBox.Show("No such profile: " + cfg, "CC Remote"); return; }
+            profile = args[0];
+            var port = Regex.Match(File.ReadAllText(cfg), "\"port\"\\s*:\\s*(\\d+)");
+            if (port.Success) Base = "http://127.0.0.1:" + port.Groups[1].Value;
+        }
+        else if (Directory.Exists(Path.Combine(Root, "profiles")))
+        {
+            bool any = false;
+            foreach (var d in Directory.GetDirectories(Path.Combine(Root, "profiles")))
+                if (File.Exists(Path.Combine(d, "config.json"))) { any = true; Process.Start(Application.ExecutablePath, Path.GetFileName(d)); }
+            if (any) return;
+        }
+        bool fresh;
+        using (new Mutex(true, "CCRemoteTray" + profile, out fresh))
+        {
+            if (!fresh) { MessageBox.Show(Title + " is already running.\n\nLook for its round icon by the clock (click ^ if hidden).\nGreen = on, orange = Away on, grey = server stopped.\nRight-click it for Start/Stop and Exit.", "CC Remote"); return; }
             Application.EnableVisualStyles();
             Application.Run(new CcRemoteTray());
         }

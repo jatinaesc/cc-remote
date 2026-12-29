@@ -8,7 +8,7 @@ Read the main [README](../README.md) first if you need to know how the parts fit
 
 1. **Never run `tailscale funnel`.** It puts the server on the public internet, and anyone could run prompts on this machine. Only `tailscale serve`.
 2. **Never leave `login` empty in `config.json`.** Empty means every device on the tailnet can drive this PC.
-3. **Back up before editing `~/.claude/settings.json`.** `install-hooks.js` does this (`settings.json.bak`); do not hand-edit instead.
+3. **Back up before editing `~/.claude/settings.json`.** `install-hooks.js` does this (`settings.json.cc-remote.bak`); do not hand-edit instead.
    Keep every hook that is already there.
 4. **Do not read, print or copy** `~/.claude/.credentials.json`, `data.json` (push keys) or any token.
 5. **Ask before** anything outward-facing or persistent: `tailscale serve`, starting with Windows, editing `~/.claude/CLAUDE.md`.
@@ -88,7 +88,7 @@ Optional keys: `"claude"` (absolute path to the Claude Code CLI if background ru
 node install-hooks.js
 ```
 
-**Check:** it prints `7 cc-remote hook entries (expected 7)` and `settings.json.bak` exists next to `settings.json`.
+**Check:** it prints `7 cc-remote hook entries (expected 7)` and `settings.json.cc-remote.bak` exists next to `settings.json`.
 The 7 are: SessionStart, UserPromptSubmit, Stop, Stop `--listen`, PermissionRequest, PreToolUse (AskUserQuestion), SessionEnd.
 Running it again is safe: it replaces its own entries and keeps the human's other hooks and settings.
 

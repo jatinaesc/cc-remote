@@ -1,6 +1,7 @@
 self.addEventListener('push', e => {
-  const d = e.data ? e.data.json() : { title: 'cc-remote', body: '' };
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, tag: d.tag, data: { url: d.url || '/' } }));
+  const d = e.data ? e.data.json() : { title: 'cc-remote', body: '', tag: 'cc' };
+  // renotify: without it Android replaces an earlier alert of the same session silently
+  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, tag: d.tag, renotify: true, icon: '/icon-192.png', data: { url: d.url || '/' } }));
 });
 
 self.addEventListener('notificationclick', e => {

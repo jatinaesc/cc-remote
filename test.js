@@ -201,3 +201,68 @@ test('install-hooks: folder with spaces, re-run keeps 7, --uninstall removes onl
   assert.deepEqual(cmds(), ['echo mine']);
   assert.equal(left.theme, 'dark');
 });
+
+test('a network request cannot pose as this PC, and an unasked-for claude -p is ignored', async t => {
+  const port = 18789, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-'));
+  const srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, CCR_PORT: port, CCR_DATA: path.join(dir, 'data.json'), CCR_LOGIN: 'me@github', CCR_PROJECTS: dir } });
+  t.after(() => srv.kill());
+  await new Promise(r => srv.stdout.once('data', r));
+  const call = (method, p, headers, body = '{}') => new Promise(r => { const q = require('http').request({ port, path: p, method, agent: false, headers: { 'x-ccr': '1', ...headers } }, x => { x.resume(); r(x.statusCode); }); method === 'POST' ? q.end(body) : q.end(); });
+  // what `tailscale serve` sends on when a tailnet caller sets Host: localhost
+  const posing = { host: 'localhost', 'x-forwarded-host': 'localhost', 'tailscale-user-login': 'other@github' };
+  assert.equal(await call('GET', '/api/state', posing), 403);
+  assert.equal(await call('POST', '/api/new', posing), 403);
+  assert.equal(await call('POST', '/hook/event', posing), 403);
+  // empty Host from the caller: the proxy sends its own target as Host and an empty X-Forwarded-Host
+  for (const mark of ['x-forwarded-host', 'x-forwarded-for', 'x-forwarded-proto', 'tailscale-user-login'])
+    assert.equal(await call('POST', '/api/new', { host: `127.0.0.1:${port}`, [mark]: '' }), 403, `empty ${mark}`);
+  assert.equal(await call('GET', '/api/state', { host: 'pc.tail1.ts.net', 'x-forwarded-host': 'pc.tail1.ts.net', 'tailscale-user-login': 'me@github' }), 200);
+  assert.equal(await call('GET', '/api/state', { host: `127.0.0.1:${port}` }), 200);
+  // a background run cc-remote did not start never becomes a session
+  await call('POST', '/hook/event', { host: 'localhost', 'x-ccr-headless': '1' }, '{"session_id":"plugin-run","hook_event_name":"SessionStart"}');
+  assert.deepEqual((await (await fetch(`http://127.0.0.1:${port}/api/state`)).json()).sessions, []);
+});
+
+test('--profile: own port, path, name, config folder and hooks', async t => {
+  const { execFileSync } = require('child_process');
+  const name = `test-${process.pid}`, home = path.join(__dirname, 'profiles', name), port = 18790;
+  const claudeDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ccr-')), 'claude-two');
+  fs.mkdirSync(path.join(claudeDir, 'projects', 'p'), { recursive: true }); fs.mkdirSync(home, { recursive: true });
+  const seen = path.join(claudeDir, 'env.txt'), fake = path.join(claudeDir, 'fake.js');
+  fs.writeFileSync(fake, `require('fs').writeFileSync(${JSON.stringify(seen)}, String(process.env.CLAUDE_CONFIG_DIR))`);
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ name: 'Two', port, claudeDir, claude: fake, login: 'me@github' }));
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: 'wrong' };
+  for (const k of ['CCR_PORT', 'CCR_CONFIG', 'CCR_DATA', 'CCR_PROJECTS', 'CLAUDE_CODE_ENTRYPOINT']) delete env[k];
+  const srv = spawn(process.execPath, ['server.js', '--profile', name], { cwd: __dirname, env });
+  t.after(async () => { srv.kill(); await new Promise(r => srv.once('exit', r)); fs.rmSync(home, { recursive: true }); });
+  await new Promise(r => srv.stdout.once('data', r));
+  const base = `http://127.0.0.1:${port}`;
+
+  const root = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(root.headers.get('location'), `/${name}/`);
+  assert.match(await (await fetch(`${base}/${name}/`)).text(), /<title>CC Remote/);
+  const man = await (await fetch(`${base}/manifest.json`)).json();
+  assert.deepEqual([man.name, man.scope, man.start_url], ['Two Claude', `/${name}/`, `/${name}/`]);
+  assert.equal((await fetch(base + man.icons[0].src)).headers.get('content-type'), 'image/png');
+
+  // the installer writes to this profile's folder, keeps a clean backup across re-runs, and its command finds the port
+  const settings = path.join(claudeDir, 'settings.json');
+  fs.writeFileSync(settings, '{"theme":"dark"}');
+  const run = () => execFileSync(process.execPath, ['install-hooks.js', '--profile', name], { cwd: __dirname, env, encoding: 'utf8' });
+  run(); assert.match(run(), /7 cc-remote hook entries \(expected 7\)/);
+  assert.equal(fs.readFileSync(settings + '.cc-remote.bak', 'utf8'), '{"theme":"dark"}');
+  const cmd = JSON.parse(fs.readFileSync(settings, 'utf8')).hooks.SessionStart[0].hooks[0].command;
+  const hook = (sid, dir) => require('child_process').execSync(cmd, { env, stdio: ['pipe', 'pipe', 'pipe'],
+    input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid, cwd: claudeDir, transcript_path: path.join(dir, 'projects', 'p', `${sid}.jsonl`) }) });
+  hook('mine', claudeDir); hook('other-config-folder', path.join(os.homedir(), '.claude'));
+  assert.deepEqual((await (await fetch(`${base}/api/state`)).json()).sessions.map(s => s.sid), ['mine']);
+
+  // a background run uses this profile's Claude, not whichever one the server was started from
+  await fetch(`${base}/api/new`, { method: 'POST', headers: { 'x-ccr': '1' }, body: JSON.stringify({ cwd: claudeDir, text: 'hi' }) });
+  for (let i = 0; i < 50 && !fs.existsSync(seen); i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal(fs.readFileSync(seen, 'utf8'), claudeDir);
+});
+
+test('phone scripts parse (no build step would catch a typo)', () => {
+  for (const f of ['app.js', 'sw.js']) new (require('vm').Script)(fs.readFileSync(path.join(__dirname, 'public', f), 'utf8'), { filename: f });
+});

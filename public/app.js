@@ -196,6 +196,7 @@ async function loadList() {
   const s = await (await fetch('/api/state')).json();
   vapidKey = s.vapidKey; setAway(s.away);
   lastState = s;
+  if (s.name) { $('title').textContent = s.name; document.title = `${s.name} Claude`; } // tells two installed copies apart
   renderList(s);
 }
 
@@ -319,7 +320,7 @@ async function tick() {
   const sid = sidFromHash(), fv = !!sid && filesView();
   $('back').hidden = !sid; $('composer').hidden = !sid || fv; $('toolbar').hidden = !!sid;
   $('filesBtn').hidden = !sid; $('filesBtn').textContent = fv ? 'Chat' : 'Files'; $('newBtn').hidden = !!sid;
-  if (!sid) $('title').textContent = 'Sessions';
+  if (!sid) $('title').textContent = lastState?.name || 'Sessions';
   try {
     if (sid) {
       if (!lastState) { const st = await (await fetch('/api/state')).json(); vapidKey = st.vapidKey; setAway(st.away); lastState = st; }
@@ -401,7 +402,7 @@ const b64 = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).r
 $('mAlerts').onclick = async () => {
   if (!('serviceWorker' in navigator && 'PushManager' in window)) return alert('Open CC Remote from the Home Screen icon to enable alerts.');
   try {
-    if (await Notification.requestPermission() !== 'granted') return alert('Alerts were not allowed. Change it in iPhone Settings > Notifications.');
+    if (await Notification.requestPermission() !== 'granted') return alert('Alerts were not allowed. Change it in your phone settings > Notifications.');
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) });
     await post('/api/subscribe', { subscription: sub.toJSON() });

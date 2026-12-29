@@ -9,11 +9,17 @@ const { spawn } = require('child_process');
 const webpush = require('web-push');
 const transcript = require('./transcript');
 
-const PORT = +process.env.CCR_PORT || 8787;
-const CFG_FILE = process.env.CCR_CONFIG || path.join(__dirname, 'config.json');
+// --profile NAME: one server per Claude config folder; its config, data and uploads live in profiles/NAME
+const PROFILE = (process.argv.slice(2).join(' ').match(/--profile[ =]([\w-]+)/) || [])[1];
+const HOME = PROFILE ? path.join(__dirname, 'profiles', PROFILE) : __dirname;
+// own path per profile: Android ignores the port when it tells installed web apps on one host apart
+const BASE = PROFILE ? `/${PROFILE}/` : '/';
+const CFG_FILE = process.env.CCR_CONFIG || path.join(HOME, 'config.json');
+if (PROFILE && !fs.existsSync(CFG_FILE)) { console.error(`No such profile: ${CFG_FILE} not found`); process.exit(1); }
 const cfg = fs.existsSync(CFG_FILE) ? JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')) : {};
+const PORT = +process.env.CCR_PORT || cfg.port || 8787;
 const ALLOWED_LOGIN = process.env.CCR_LOGIN || cfg.login || ''; // your tailscale login, e.g. you@github
-const DATA = process.env.CCR_DATA || path.join(__dirname, 'data.json');
+const DATA = process.env.CCR_DATA || path.join(HOME, 'data.json');
 const PUB = path.join(__dirname, 'public');
 
 // ---- persisted state -------------------------------------------------------
@@ -52,7 +58,11 @@ function titleOf(s) {
 }
 
 // Sessions opened before the hooks existed have not called us yet: find them by recent transcripts.
-const PROJECTS = process.env.CCR_PROJECTS || path.join(require('os').homedir(), '.claude', 'projects');
+const DEFAULT_CLAUDE_DIR = path.join(require('os').homedir(), '.claude');
+const CLAUDE_DIR = path.resolve(cfg.claudeDir || DEFAULT_CLAUDE_DIR);
+const PROJECTS = process.env.CCR_PROJECTS || path.join(CLAUDE_DIR, 'projects');
+// A tab opened in the home folder also runs ~/.claude's hooks as project hooks: ignore sessions of another config folder.
+const foreign = h => !!cfg.claudeDir && !!h.transcript_path && !path.resolve(h.transcript_path).toLowerCase().startsWith((PROJECTS + path.sep).toLowerCase());
 const RECENT_MS = 12 * 3600e3;
 let lastScan = 0;
 function discover() {
@@ -80,9 +90,9 @@ function discover() {
 }
 
 async function push(title, body, sid) {
-  const payload = JSON.stringify({ title: cfg.name ? `${cfg.name}: ${title}` : title, body: body.slice(0, 180), url: sid ? `/#s=${sid}` : '/', tag: sid || 'cc' });
-  for (const sub of [...db.subs]) {
-    try { await webpush.sendNotification(sub, payload); }
+  const payload = JSON.stringify({ title: cfg.name ? `${cfg.name}: ${title}` : title, body: body.slice(0, 180), url: sid ? `${BASE}#s=${sid}` : BASE, tag: sid || 'cc' });
+  for (const sub of [...db.subs]) { // urgency high: Android holds back normal pushes while the phone sleeps
+    try { await webpush.sendNotification(sub, payload, { urgency: 'high' }); }
     catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) { db.subs = db.subs.filter(s => s.endpoint !== sub.endpoint); save(); }
       else console.error('push failed', e.statusCode, e.body || e.message);
@@ -115,9 +125,12 @@ function runHeadless(s, text, item, fresh = false) {
   const cwd = s.cwd && fs.existsSync(s.cwd) ? s.cwd : require('os').homedir();
   // fresh = new session started from the phone (no desk tab to warn), else resume an existing one
   const args = ['-p', fresh ? '--session-id' : '--resume', s.sid, '--append-system-prompt', ASK_HINT];
+  const env = { ...process.env, CCR_HEADLESS: '1' };
+  // unset for the default folder: Claude Code looks for its login elsewhere when the variable is set
+  if (cfg.claudeDir) { if (CLAUDE_DIR === DEFAULT_CLAUDE_DIR) delete env.CLAUDE_CONFIG_DIR; else env.CLAUDE_CONFIG_DIR = CLAUDE_DIR; }
   // a .js "claude" (UI test fake) runs under node
   const p = spawn(CLAUDE.endsWith('.js') ? process.execPath : CLAUDE, CLAUDE.endsWith('.js') ? [CLAUDE, ...args] : args, { cwd, windowsHide: true,
-    env: { ...process.env, CCR_HEADLESS: '1' }, stdio: ['pipe', 'ignore', 'pipe'] });
+    env, stdio: ['pipe', 'ignore', 'pipe'] });
   headlessProcs.set(s.sid, p);
   s.phoneRan = !fresh;
   setState(s.sid, 'running');
@@ -136,9 +149,10 @@ function runHeadless(s, text, item, fresh = false) {
 // ---- hook endpoint (called by hook.js on this PC) --------------------------
 function onHook(req, res, h) {
   const sid = h.session_id;
-  if (!sid) return hookOut(res);
+  if (!sid || foreign(h)) return hookOut(res);
   const ev = h.hook_event_name;
   const headless = req.headers['x-ccr-headless'] === '1';
+  if (headless && !db.sessions[sid]) return hookOut(res); // a plugin's own `claude -p` inside a background run, not a chat
   if (ev === 'SessionEnd') { if (!headless) { delete db.sessions[sid]; save(); } return hookOut(res); }
   const s = db.sessions[sid] ||= { sid };
   Object.assign(s, { cwd: h.cwd || s.cwd, transcript: h.transcript_path || s.transcript });
@@ -206,7 +220,7 @@ function api(req, res, url, body) {
       });
     // folders for "New session": config first, then where your sessions ran, most recent first
     const folders = [...new Set([...(cfg.folders || []), ...sessions.map(x => x.cwd).filter(Boolean)])];
-    return json(res, 200, { away: db.away, sessions, folders, vapidKey: db.vapid.publicKey,
+    return json(res, 200, { name: cfg.name, away: db.away, sessions, folders, vapidKey: db.vapid.publicKey,
       perms: [...perms.values()].map(({ res, ...p }) => p) });
   }
   if (req.method === 'GET' && m && !m[2]) {
@@ -297,7 +311,7 @@ function api(req, res, url, body) {
 }
 
 // ---- files: PC -> phone (files the session touched) and phone -> PC (uploads) ----
-const UPLOADS = process.env.CCR_UPLOADS || path.join(__dirname, 'uploads');
+const UPLOADS = process.env.CCR_UPLOADS || path.join(HOME, 'uploads');
 const MAX_FILE = 25 * 1024 * 1024;
 const uploadDir = sid => path.join(UPLOADS, sid);
 
@@ -354,6 +368,12 @@ function upload(req, res, sid) {
 // ---- static ----------------------------------------------------------------
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/manifest+json', '.png': 'image/png' };
 function serveStatic(res, p) {
+  if (PROFILE && (p === '/' || p + '/' === BASE)) { res.writeHead(302, { location: BASE }); return res.end(); }
+  if (p === BASE) p = '/';
+  if (p === '/manifest.json') return json(res, 200, { ...JSON.parse(fs.readFileSync(path.join(PUB, 'manifest.json'), 'utf8')),
+    ...(cfg.name ? { name: `${cfg.name} Claude`, short_name: `${cfg.name} Claude` } : {}), id: BASE, start_url: BASE, scope: BASE });
+  const own = /^\/icon-(192|512)\.png$/.test(p) && path.join(HOME, p); // a profile can bring its own icon
+  if (PROFILE && own && fs.existsSync(own)) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-cache' }); return fs.createReadStream(own).pipe(res); }
   const f = path.join(PUB, p === '/' ? 'index.html' : path.normalize(p).replace(/^[\\/]+/, ''));
   if (!f.startsWith(PUB) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return json(res, 404, { error: 'not found' });
   res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-cache' });
@@ -363,7 +383,10 @@ function serveStatic(res, p) {
 // ---- server + access checks ------------------------------------------------
 const server = http.createServer((req, res) => {
   const host = (req.headers.host || '').split(':')[0].toLowerCase();
-  const local = host === '127.0.0.1' || host === 'localhost';
+  // tailscale serve passes the caller's Host header through, so "localhost" alone proves nothing. Any header a proxy
+  // adds means the request came over the network. Check that it is there, not its value: an empty Host makes it empty.
+  const proxied = Object.keys(req.headers).some(h => /^(x-forwarded-|tailscale-)/.test(h));
+  const local = (host === '127.0.0.1' || host === 'localhost') && !proxied;
   // Host check stops DNS-rebinding pages from reaching this loopback server.
   if (!local && !host.endsWith('.ts.net')) return json(res, 403, { error: 'bad host' });
   if (!local) {
@@ -385,7 +408,7 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/hook/listen') {
       if (!local || req.method !== 'POST') return json(res, 403, { error: 'local only' });
       const sid = body.session_id;
-      if (!sid || req.headers['x-ccr-headless'] === '1') return json(res, 204, {}); // background runs exit on their own
+      if (!sid || foreign(body) || req.headers['x-ccr-headless'] === '1') return json(res, 204, {}); // background runs exit on their own
       listeners.get(sid)?.end(); // newer turn replaces the old listener
       listeners.set(sid, res);
       res.on('close', () => { if (listeners.get(sid) === res) listeners.delete(sid); });
@@ -397,4 +420,4 @@ const server = http.createServer((req, res) => {
   });
 });
 server.requestTimeout = 0; // Stop hooks hold their request open while waiting for a reply
-server.listen(PORT, '127.0.0.1', () => console.log(`cc-remote on http://127.0.0.1:${PORT}  away=${db.away}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`cc-remote on http://127.0.0.1:${PORT}${BASE}  away=${db.away}`));

@@ -4,6 +4,7 @@ config.json
 *.log
 tray/*.exe
 uploads/
+profiles/
 uitest/.tmp/
 probe.out
 *.bak

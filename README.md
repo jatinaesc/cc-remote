@@ -122,6 +122,7 @@ transcript reader hides that block and the phone shows it as buttons. Your answe
 
 - The server listens on `127.0.0.1` only. The phone reaches it through `tailscale serve`, which is HTTPS and
   visible only inside your tailnet. **Never use `tailscale funnel`** (that makes it public).
+- A request counts as local only if it did not come through Tailscale (no `X-Forwarded-*` or `Tailscale-*` header, not even an empty one), so a tailnet caller cannot pose as `localhost`.
 - Every non-local request must come from a `*.ts.net` host (blocks DNS-rebinding) and carry Tailscale's
   `Tailscale-User-Login` header, which must match `login` in `config.json`.
   Leave `login` empty and **anyone on your tailnet** can drive your PC.
@@ -216,7 +217,7 @@ node install-hooks.js
 ```
 
 Adds the cc-remote hooks to `~/.claude/settings.json` and keeps your other hooks. A backup goes to
-`settings.json.bak`. Run it again any time (for example after moving the folder); it replaces its own entries.
+`settings.json.cc-remote.bak`. Run it again any time (for example after moving the folder); it replaces its own entries.
 To remove the hooks later: `node install-hooks.js --uninstall` (removes only cc-remote's entries).
 
 **Claude Code reads hooks when a tab starts.** Restart open tabs (or `claude --resume <id>`) to pick them up.
@@ -285,6 +286,27 @@ tailscale serve --bg 8787
 On the iPhone: turn Tailscale on, open `https://<pc-name>.<tailnet>.ts.net` in **Safari**, then
 **Share > Add to Home Screen**. Open it from the home-screen icon and tap **Enable alerts**
 (iOS only allows web push from the home-screen app).
+
+**Android:** open the same address in **Chrome**, then menu **⋮ > Add to Home screen > Install**. Open it from the
+icon, then **⋯ > Alerts**. If alerts come late, set Chrome's battery use to *Unrestricted* in the phone's settings.
+
+### Two Claude config folders on one PC (e.g. personal and work)
+
+If you use `CLAUDE_CONFIG_DIR` to keep two Claude Code setups, give each its own profile. Create
+`profiles/<name>/config.json` for each (letters, digits, `-` and `_` in the name), with its own port:
+
+```json
+{ "name": "Work", "port": 8788, "claudeDir": "C:\\Users\\you\\.claude-work", "login": "you@github", "folders": [] }
+```
+
+```bash
+node install-hooks.js --profile work       # hooks go into that claudeDir
+node server.js --profile work              # or run tray\CCRemote.exe: one icon per profile
+tailscale serve --bg --https=8443 8788     # each profile needs its own HTTPS port
+```
+
+Each profile keeps its own data, uploads and Away switch in its folder, and installs on the phone as its own app
+(`https://<pc>.<tailnet>.ts.net:8443/work/`). Optional `icon-192.png` and `icon-512.png` in the folder replace the app icon.
 
 ### 6. Optional: let your sessions trust phone messages
 

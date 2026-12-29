@@ -2,12 +2,16 @@
 // If the server is not running, exits silently so Claude Code behaves normally.
 const http = require('http');
 
+// `claude -p` runs that cc-remote did not start (scripts, plugins) are not chats: keep them off the phone
+if (process.env.CLAUDE_CODE_ENTRYPOINT === 'sdk-cli' && process.env.CCR_HEADLESS !== '1') process.exit(0);
+const port = +process.argv[process.argv.indexOf('--port') + 1] || +process.env.CCR_PORT || 8787;
+
 let raw = '';
 process.stdin.on('data', c => (raw += c));
 // --listen: async Stop hook (asyncRewake). Waits for a phone message; exit 2 + stderr wakes the idle desk tab with it.
 const listen = process.argv.includes('--listen');
 process.stdin.on('end', () => {
-  const req = http.request({ host: '127.0.0.1', port: +process.env.CCR_PORT || 8787, path: listen ? '/hook/listen' : '/hook/event', method: 'POST',
+  const req = http.request({ host: '127.0.0.1', port, path: listen ? '/hook/listen' : '/hook/event', method: 'POST',
     // x-ccr-headless: this Claude was started by the server for a phone reply, not a desk tab
     headers: { 'content-type': 'application/json', 'x-ccr': '1', 'x-ccr-headless': process.env.CCR_HEADLESS === '1' ? '1' : '0' } }, res => {
     let out = '';
